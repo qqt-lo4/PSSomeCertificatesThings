@@ -149,10 +149,16 @@ function Get-PKIADObjects {
             $aAllResults += $aRootCAs
 
             # Si aucune Root CA dans AD, chercher dans le magasin local
-            # en se basant sur les émetteurs des certificats AIA déjà collectés
-            if ($aRootCAs.Count -eq 0 -and $aAllResults.Count -gt 0) {
+            # en se basant sur les émetteurs des certificats AIA
+            if ($aRootCAs.Count -eq 0) {
                 Write-Verbose "No Root CAs in AD, searching local certificate store..."
-                $aIssuers = @($aAllResults | Where-Object { $_.issuer } | ForEach-Object { $_.issuer } | Sort-Object -Unique)
+                # Collecter les AIA si pas encore fait, pour connaître les issuers
+                $aAIACerts = if ($aAllResults | Where-Object { $_.source -like 'AIA/*' }) {
+                    $aAllResults | Where-Object { $_.source -like 'AIA/*' }
+                } else {
+                    Get-PKIContainerCertificates -ContainerCN 'AIA' -SourceLabel 'AIA'
+                }
+                $aIssuers = @($aAIACerts | Where-Object { $_.issuer } | ForEach-Object { $_.issuer } | Sort-Object -Unique)
 
                 $aLocalRoots = @(Get-ChildItem Cert:\LocalMachine\Root | Where-Object {
                     # Ne garder que les Root CAs qui sont émetteurs d'un certificat AIA/NTAuth
