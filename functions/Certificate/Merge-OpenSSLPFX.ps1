@@ -67,11 +67,20 @@
     or root are looked up in the Windows certificate stores (CA / Root / AuthRoot in
     LocalMachine and CurrentUser scope).
 
+.PARAMETER AllowMissingRoot
+    AutoChain mode: forwarded to Get-CertificateChain. Builds the PFX without the root
+    (with a warning) when it cannot be found.
+
 .NOTES
     Author  : Loïc Ade
-    Version : 1.2.0
+    Version : 1.2.1
 
     CHANGELOG:
+
+    Version 1.2.1 - 2026-12-03 - Loïc Ade
+        - PFX or key without password: "pass:" (empty) is given to OpenSSL. Windows PowerShell
+          5.1 deletes an environment variable set to "", so "env:PSCERT_PFXOUT" did not exist
+          and no PFX was produced
 
     Version 1.2.0 - 2026-06-21 - Loïc Ade
         - Passwords passed to OpenSSL via environment variables (-passout/-passin env:),
@@ -127,6 +136,8 @@
         [string[]]$CertificateFiles,
         [Parameter(ParameterSetName = "AutoChain")]
         [switch]$IncludeOSStore,
+        [Parameter(ParameterSetName = "AutoChain")]
+        [switch]$AllowMissingRoot,
         [ValidateScript({
             if($_ -and (-not (Test-Path -Path $_ -PathType Leaf))){
                 throw "Private Key file does not exist"
@@ -155,7 +166,7 @@
     if ($PSCmdlet.ParameterSetName -eq "AutoChain") {
         # Reconstruct the chain from the unordered files: write the leaf as -in, and the
         # rest of the chain (intermediates first, root last) as -certfile.
-        $aChain = Get-CertificateChain -CertificateFiles $CertificateFiles -IncludeOSStore:$IncludeOSStore
+        $aChain = Get-CertificateChain -CertificateFiles $CertificateFiles -IncludeOSStore:$IncludeOSStore -AllowMissingRoot:$AllowMissingRoot
         $sStamp = Get-Date -Format "yyyyMMdd_HHmmssfff"
         $sLeafPath = Join-Path $env:TEMP "pfxleaf_$sStamp.cer"
         ConvertTo-PEMCertificate -Certificate $aChain[0] | Out-File -FilePath $sLeafPath -Encoding ascii
@@ -221,16 +232,30 @@
         # the password. The literal string "env:PSCERT_PFXOUT" is passed verbatim (NO leading $)
         # so OpenSSL reads the value from the environment; the env vars are cleared in the
         # finally block (this also keeps the password out of the visible command line).
-        $env:PSCERT_PFXOUT = if ($PFXPassword) {
+        # An empty password goes as "pass:": Windows PowerShell 5.1 deletes an environment
+        # variable set to "", and OpenSSL would then fail to read it.
+        $sPfxOut = if ($PFXPassword) {
             [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($PFXPassword))
         } else {
             ""
         }
-        $aOpenSSLArgs += @("-passout", "env:PSCERT_PFXOUT", "-inkey", $PrivateKey)
-        if ($KeyPassword) {
-            $env:PSCERT_PFXKEYIN = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($KeyPassword))
+        if ($sPfxOut) {
+            $env:PSCERT_PFXOUT = $sPfxOut
+            $aOpenSSLArgs += @("-passout", "env:PSCERT_PFXOUT", "-inkey", $PrivateKey)
+        } else {
+            $aOpenSSLArgs += @("-passout", "pass:", "-inkey", $PrivateKey)
+        }
+        $sPfxOut = $null
+        $sKeyIn = if ($KeyPassword) {
+            [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($KeyPassword))
+        } else {
+            ""
+        }
+        if ($sKeyIn) {
+            $env:PSCERT_PFXKEYIN = $sKeyIn
             $aOpenSSLArgs += @("-passin", "env:PSCERT_PFXKEYIN")
         }
+        $sKeyIn = $null
         $aOpenSSLArgs += @("-out", $OutPFXFile, "-in", $sLeafPath)
         if ($sChainPath -ne "") {
             $aOpenSSLArgs += @("-certfile", $sChainPath)

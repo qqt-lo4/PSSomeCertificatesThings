@@ -33,6 +33,10 @@ function Get-CertificateChain {
         and the same three under CurrentUser). Useful when the caller only owns the leaf
         and expects the intermediates / root to be available system-wide.
 
+    .PARAMETER AllowMissingRoot
+        Returns the chain found so far, with a warning, instead of throwing when no parent
+        is found before a self-signed certificate.
+
     .OUTPUTS
         [System.Security.Cryptography.X509Certificates.X509Certificate2[]]. Ordered array
         from leaf (index 0) to root (last index).
@@ -77,7 +81,8 @@ function Get-CertificateChain {
             return $true
         })]
         [string[]]$CertificateFiles,
-        [switch]$IncludeOSStore
+        [switch]$IncludeOSStore,
+        [switch]$AllowMissingRoot
     )
 
     # Provided certs (deduped by Thumbprint, insertion order preserved)
@@ -147,6 +152,10 @@ function Get-CertificateChain {
             Where-Object { -not $hVisited.Contains($_.Thumbprint) -and (Test-CertificateIsParent -Parent $_ -Child $oCurrent) } |
             Select-Object -First 1
         if (-not $oParent) {
+            if ($AllowMissingRoot) {
+                Write-Warning "Chain is missing the root: no parent found for '$($oCurrent.Subject)'. The chain stops at this certificate."
+                break
+            }
             throw "Chain is missing the root: no parent found for '$($oCurrent.Subject)' and the chain is not terminated by a self-signed certificate."
         }
         $aChain += $oParent

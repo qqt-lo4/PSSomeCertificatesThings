@@ -49,9 +49,14 @@ function ConvertTo-PEMPrivateKey {
 
     .NOTES
         Author  : Loïc Ade
-        Version : 1.0.0
+        Version : 1.0.1
 
         CHANGELOG:
+
+        Version 1.0.1 - 2026-12-03 - Loïc Ade
+            - PFX without password: "pass:" (empty) is given to OpenSSL. Windows PowerShell 5.1
+              deletes an environment variable set to "", so "env:PSCERT_PFXIN" did not exist
+              and the extraction failed
 
         Version 1.0.0 - 2026-06-21 - Loïc Ade
             - Initial release
@@ -98,10 +103,16 @@ function ConvertTo-PEMPrivateKey {
     # the command line (pass:...): Windows PowerShell 5.1 mangles native-command arguments that
     # contain double quotes, which would corrupt the password. The env vars are cleared in the
     # finally block. (Also keeps the password out of the visible process command line.)
-    $env:PSCERT_PFXIN = $sSrcPwd
+    # An empty password goes as "pass:": Windows PowerShell 5.1 deletes an environment variable
+    # set to "", and OpenSSL would then fail to read it.
+    $sPassIn = "pass:"
+    if ($sSrcPwd) {
+        $env:PSCERT_PFXIN = $sSrcPwd
+        $sPassIn = "env:PSCERT_PFXIN"
+    }
     try {
         # 1. Extract the unencrypted key from the PFX.
-        & $OpenSSLPath pkcs12 -in $PfxPath -nocerts -nodes -passin env:PSCERT_PFXIN -out $sTmpPlain 2>&1 | Out-Null
+        & $OpenSSLPath pkcs12 -in $PfxPath -nocerts -nodes -passin $sPassIn -out $sTmpPlain 2>&1 | Out-Null
         if (-not (Test-Path -LiteralPath $sTmpPlain -PathType Leaf) -or (Get-Item -LiteralPath $sTmpPlain).Length -eq 0) {
             throw "OpenSSL failed to extract the private key from the PFX (wrong password?)."
         }
