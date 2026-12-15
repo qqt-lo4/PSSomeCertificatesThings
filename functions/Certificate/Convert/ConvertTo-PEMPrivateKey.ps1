@@ -49,9 +49,14 @@ function ConvertTo-PEMPrivateKey {
 
     .NOTES
         Author  : Loïc Ade
-        Version : 1.0.1
+        Version : 1.0.2
 
         CHANGELOG:
+
+        Version 1.0.2 - 2026-12-15 - Loïc Ade
+            - PKCS1 with OpenSSL 3: -traditional is given to "openssl rsa", which otherwise writes
+              PKCS#8 ("BEGIN PRIVATE KEY"); applications such as the ePO console page refuse it
+            - The PEM header of the result is checked against the requested format
 
         Version 1.0.1 - 2026-12-03 - Loïc Ade
             - PFX without password: "pass:" (empty) is given to OpenSSL. Windows PowerShell 5.1
@@ -118,22 +123,35 @@ function ConvertTo-PEMPrivateKey {
         }
 
         # 2. Convert to the requested format / encryption.
+        # OpenSSL 3 writes "openssl rsa" output as PKCS#8 ("BEGIN PRIVATE KEY") unless -traditional
+        # is given; OpenSSL 1.x writes PKCS#1 and does not know -traditional.
+        $aTraditional = @()
+        if ($Format -eq "PKCS1") {
+            $sVersion = [string](& $OpenSSLPath version 2>$null)
+            if ($sVersion -match 'OpenSSL\s+(\d+)\.' -and [int]$Matches[1] -ge 3) { $aTraditional = @('-traditional') }
+        }
         if ($bEncrypt) {
             $env:PSCERT_KEYOUT = $sOutPwd
             if ($Format -eq "PKCS8") {
                 & $OpenSSLPath pkcs8 -topk8 -in $sTmpPlain -passout env:PSCERT_KEYOUT -out $sTmpKey 2>&1 | Out-Null
             } else {
-                & $OpenSSLPath rsa -in $sTmpPlain -aes256 -passout env:PSCERT_KEYOUT -out $sTmpKey 2>&1 | Out-Null
+                & $OpenSSLPath rsa -in $sTmpPlain -aes256 @aTraditional -passout env:PSCERT_KEYOUT -out $sTmpKey 2>&1 | Out-Null
             }
         } else {
             if ($Format -eq "PKCS8") {
                 & $OpenSSLPath pkcs8 -topk8 -nocrypt -in $sTmpPlain -out $sTmpKey 2>&1 | Out-Null
             } else {
-                & $OpenSSLPath rsa -in $sTmpPlain -out $sTmpKey 2>&1 | Out-Null
+                & $OpenSSLPath rsa -in $sTmpPlain @aTraditional -out $sTmpKey 2>&1 | Out-Null
             }
         }
         if (-not (Test-Path -LiteralPath $sTmpKey -PathType Leaf) -or (Get-Item -LiteralPath $sTmpKey).Length -eq 0) {
             throw "OpenSSL failed to produce the private key in $Format format."
+        }
+        # The PEM header must match the requested structure
+        $sHeader = [string](Get-Content -LiteralPath $sTmpKey -TotalCount 1)
+        $bHeaderOk = if ($Format -eq "PKCS1") { $sHeader -eq '-----BEGIN RSA PRIVATE KEY-----' } else { $sHeader -match '^-----BEGIN (ENCRYPTED )?PRIVATE KEY-----$' }
+        if (-not $bHeaderOk) {
+            throw "OpenSSL produced '$sHeader' instead of a $Format private key (PKCS#1 exists only for RSA keys)."
         }
 
         $sKeyPem = Get-Content -LiteralPath $sTmpKey -Raw
