@@ -50,8 +50,16 @@ A PowerShell module for certificate management utilities: PKI and CA operations,
 | `Get-DerChildren` | Reads the immediate child elements of a constructed DER value |
 | `ConvertFrom-DerObjectIdentifier` | Decodes a DER object identifier to dotted-decimal notation |
 | `ConvertFrom-DerTime` | Decodes DER UTCTime and GeneralizedTime values as UTC |
+| `New-DerElement` | Encodes a single-octet ASN.1 tag and its contents as a DER element (short or long length form) |
 | `Read-CertificateRevocationList` | Decodes CRL issuer, update dates, revoked-entry count and signature status |
 | `Test-CertificateRevocationList` | Evaluates CRL freshness by expiry days or by the NextPublish-to-NextUpdate window (25% warning / 50% critical); without a usable window, falls back to remaining-validity percentages (default 25% / 15%) |
+
+### PKCS#15
+
+| Function | Description |
+|---|---|
+| `Get-CertificateFromPkcs15` | Reads the X.509 certificates directly embedded in a PKCS#15 file (`-Path` or `-Data`); private keys are neither decrypted nor imported, referenced or encrypted certificate objects are not supported |
+| `New-Pkcs15ContentInfo` | Wraps an already encoded DER PKCS#15 content sequence in its ContentInfo envelope (OID 1.2.840.113549.1.15.3.1); low-level encoder, does not build or validate PKCS#15 objects |
 
 ## Requirements
 
