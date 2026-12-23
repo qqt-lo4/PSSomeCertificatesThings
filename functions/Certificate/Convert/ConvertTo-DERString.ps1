@@ -4,8 +4,8 @@ function ConvertTo-DERString {
         Converts byte array to DER string format
 
     .DESCRIPTION
-        Converts a byte array to DER (Distinguished Encoding Rules) string representation
-        by converting bytes to hexadecimal and then to characters.
+        Packs a byte array into a string representation for binary values passed
+        to AD CS COM APIs. Each pair of bytes becomes one UTF-16 character.
 
     .PARAMETER bytes
         Byte array to convert to DER string.
@@ -23,6 +23,10 @@ function ConvertTo-DERString {
     Param(
         [byte[]]$bytes
     )
+
+    if ($bytes.Length % 2 -eq 1) {
+        $bytes += [byte]0
+    }
 
     $StringBuilder = New-Object System.Text.StringBuilder
     $HexBytes = $bytes | ForEach-Object { "{0:X2}" -f $_ }
